@@ -33,7 +33,7 @@ flowchart LR
 
 ## Tests
 
-After the setup below, `pip install pytest` and `python -m pytest -q` runs 42 tests, including 50,000 random hostile chats where the price must never go below the minimum. They use stand-ins for Gemini and HubSpot.
+After the setup below, `pip install pytest` and `python -m pytest -q` runs 44 tests, including 50,000 random hostile chats where the price must never go below the minimum. They use stand-ins for Gemini and HubSpot.
 
 ## Run it
 

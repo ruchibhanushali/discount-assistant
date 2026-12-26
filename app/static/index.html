@@ -41,10 +41,10 @@ header p { margin: 8px 0 0; max-width: 36ch; }
 #lamps b { font-weight: 600; font-size: 20px; line-height: 1.2; margin-top: 8px; text-decoration: 3px underline transparent; text-underline-offset: 5px; }
 #lamps small { font-size: 15px; color: var(--quiet); margin-top: 5px; }
 #lamps b, #lamps small { align-self: center; padding: 0 8px; background: var(--floor); border-radius: 4px; }
-[aria-pressed=true] b { text-decoration-color: var(--cobalt) !important; }
+[data-on=true] b { text-decoration-color: var(--cobalt) !important; }
 .lit { opacity: 0; transition: opacity .4s; }
 /* before anything is picked, every lamp is on */
-[aria-pressed=true] .lit, .browsing .lit { opacity: 1; }
+[data-on=true] .lit, .browsing .lit { opacity: 1; }
 .tag text { font-family: Hind, system-ui, sans-serif; font-weight: 600; text-anchor: middle; fill: var(--ink); }
 .tag .old { font-size: 14px; font-weight: 500; fill: var(--quiet); text-decoration: line-through; }
 .swing { animation: swing .9s ease-out; }
@@ -206,8 +206,8 @@ function draw() {
   document.querySelectorAll('#lamps button').forEach((b, i) => {
     const on = !!order[list[i].id], now = on && s && !s.mixed ? s.price : list[i].list, cut = now < list[i].list;
     const text = b.querySelector('.now'), changed = on && text.textContent && text.textContent !== rs(now) && cut;
-    b.setAttribute('aria-pressed', on);
-    b.setAttribute('aria-label', `${list[i].name}, ${list[i].about}, ${rs(now)}`);
+    b.dataset.on = on;
+    b.setAttribute('aria-label', `Add ${list[i].name}, ${list[i].about}, ${rs(now)}` + (on ? `, ${order[list[i].id]} in your order` : ''));
     text.textContent = rs(now); text.setAttribute('y', cut ? 51 : 43);
     b.querySelector('.old').textContent = cut ? rs(list[i].list) : '';
     if (changed) { const t = b.querySelector('.tag'); t.classList.remove('swing'); t.getBoundingClientRect(); t.classList.add('swing'); }
@@ -238,6 +238,8 @@ const lampCount = () => Object.values(order).reduce((a, b) => a + b, 0);
 
 // Change how many of one lamp are in the order, then start again at the list price
 function change(id, n) {
+  if (busy && !$('lock').hidden) return; // a deal is being saved
+  if (n > (order[id] || 0) && lampCount() >= 20) return;
   const again = talked && !done;
   if (n > 0) order[id] = n; else delete order[id];
   start(again);
@@ -245,7 +247,7 @@ function change(id, n) {
 
 function welcome() {
   busy = done = talked = false; s = null; $('talk').hidden = $('lock').hidden = true;
-  $('log').replaceChildren(); say('shop', 'Hi! Pick a lamp to start. You can pick more than one and get a price for them together.');
+  $('log').replaceChildren(); say('shop', 'Hi! Pick a lamp to start. Click it again to add another, or pick different lamps and get one price for them all.');
   draw();
 }
 
@@ -253,6 +255,8 @@ async function start(again) {
   const t = ++turn;
   if (!lampCount()) return welcome();
   busy = true; done = talked = false; s = null; $('talk').hidden = false; $('lock').hidden = true; draw();
+  await new Promise(r => setTimeout(r, 250)); // quick clicks become one request
+  if (t !== turn) return;
   try {
     const r = await api('start', { items: order });
     if (t !== turn) return;
@@ -307,7 +311,7 @@ api('products').then(products => {
   document.querySelectorAll('#lamps button').forEach((b, i) => {
     b.querySelector('b').textContent = list[i].name;
     b.querySelector('small').textContent = list[i].about;
-    b.onclick = () => change(list[i].id, order[list[i].id] ? 0 : 1);
+    b.onclick = () => change(list[i].id, (order[list[i].id] || 0) + 1);
   });
   $('order').innerHTML = list.map(() => '<div><b></b><span><button type="button">−</button><i></i><button type="button">+</button></span></div>').join('');
   document.querySelectorAll('#order div').forEach((row, i) => {

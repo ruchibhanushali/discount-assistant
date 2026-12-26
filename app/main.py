@@ -46,12 +46,13 @@ class Accept(BaseModel):
     email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def slow_down(request: Request, per_minute=20):
-    hits, now = HITS[request.client.host if request.client else "?"], time.time()
+def slow_down(request: Request, kind: str, per_minute=20):
+    """Each kind is counted apart, so picking lamps never uses up a customer's chat messages."""
+    hits, now = HITS[f"{kind} {request.client.host if request.client else '?'}"], time.time()
     while hits and hits[0] < now - 60:
         hits.popleft()
     if len(hits) >= per_minute:
-        raise HTTPException(429, "Too many messages. Try again in a minute.")
+        raise HTTPException(429, "That was a lot at once. Try again in a minute.")
     hits.append(now)
 
 
@@ -85,7 +86,8 @@ def favicon():
 
 @app.get("/")
 def page():
-    return FileResponse(HERE / "static" / "index.html")
+    # An old saved copy of the page can't talk to a newer shop, so browsers must check first
+    return FileResponse(HERE / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/products")
@@ -95,7 +97,7 @@ def products():
 
 @app.post("/api/start")
 def start(body: Start, request: Request):
-    slow_down(request)
+    slow_down(request, "start", 120)  # no AI here, so it can be generous
     if any(i not in CATALOG for i in body.items):
         raise HTTPException(404, "No such product")
     if sum(body.items.values()) > 20:
@@ -117,7 +119,7 @@ def start(body: Start, request: Request):
 
 @app.post("/api/message")
 def message(body: Message, request: Request):
-    slow_down(request)
+    slow_down(request, "message")
     s = find(body.session)
     if s.deal_id:
         raise HTTPException(409, "This deal is already done.")
@@ -135,7 +137,7 @@ def message(body: Message, request: Request):
 
 @app.post("/api/accept")
 def accept(body: Accept, request: Request, later: BackgroundTasks):
-    slow_down(request)
+    slow_down(request, "accept")
     s = find(body.session)
     if not s.deal_id:  # pressing the button twice makes one deal
         s.deal_id = "D-" + uuid.uuid4().hex[:8]

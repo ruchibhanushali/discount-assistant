@@ -126,7 +126,15 @@ def test_chat_ends_and_limits(client):
     codes = [client.post("/api/message", json={"session": sid, "text": "hi"}).status_code for _ in range(9)]
     assert codes == [200] * 8 + [409]
     assert client.post("/api/accept", json={"session": sid, "name": "A", "email": "nope"}).status_code == 422
-    assert 429 in [client.post("/api/start", json={"items": {"cane": 1}}).status_code for _ in range(20)]
+
+
+def test_picking_lamps_does_not_use_up_chat_messages(client):
+    pick = lambda: client.post("/api/start", json={"items": {"cane": 1}})
+    assert [pick().status_code for _ in range(121)] == [200] * 120 + [429]
+    sid = next(reversed(main.SESSIONS))
+    main.SESSIONS[sid].left = 99
+    codes = [client.post("/api/message", json={"session": sid, "text": "hi"}).status_code for _ in range(21)]
+    assert codes == [200] * 20 + [429]
 
 
 def test_n8n_file_has_no_secrets():
@@ -210,3 +218,7 @@ def test_a_number_in_the_price_slot_is_swapped_for_the_real_price():
     s = Session("x", LAMP, 1)
     assert safe_line("You can have it for {1500} rupees.", s, None) == "You can have it for ₹3,200."
     assert safe_line("Down from {3200} to 3000 for you.", s, None) is None
+
+
+def test_browsers_always_check_for_the_latest_page(client):
+    assert client.get("/").headers["cache-control"] == "no-cache"
