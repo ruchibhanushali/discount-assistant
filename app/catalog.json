@@ -1,0 +1,5 @@
+[
+  {"id": "cane", "name": "Cane pendant", "about": "Hand-woven cane, 40 cm wide", "facts": "Takes one E27 bulb, not included. Works with a dimmer. Natural cane colour only.", "list": 3200, "min": 2450},
+  {"id": "brass", "name": "Brass table lamp", "about": "Aged brass with a linen shade", "facts": "Takes one E14 bulb, not included. Not dimmable. Off-white shade only.", "list": 4800, "min": 3900},
+  {"id": "paper", "name": "Paper floor lamp", "about": "Handmade paper, 120 cm tall", "facts": "Takes one E27 bulb, not included. Not dimmable. Natural white only.", "list": 5600, "min": 4100}
+]

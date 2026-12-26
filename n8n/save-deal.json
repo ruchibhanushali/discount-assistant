@@ -1,0 +1,122 @@
+{
+  "id": "discountDeals001",
+  "name": "Discount assistant - Save deal",
+  "active": false,
+  "nodes": [
+    {
+      "id": "582d9f0f-184c-4718-90e0-87fccbab76df",
+      "name": "New deal",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-deal",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "27b7e179-c1b9-4fbc-b0ab-9bd54e594f54"
+    },
+    {
+      "id": "adb3770c-0c91-4764-b264-73fdcfd0ab89",
+      "name": "Check deal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Only pass on a complete deal. The minimum price is checked before this, in Python.\nconst d = $json.body ?? {};\nconst ok = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(d.email ?? '') && d.deal_id && Number(d.total) > 0;\nif (!ok) throw new Error('Incomplete deal');\nreturn { json: d };"
+      }
+    },
+    {
+      "id": "f91f3cfa-0528-4c4f-a730-264166045cc8",
+      "name": "Save customer",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "contact",
+        "operation": "upsert",
+        "email": "={{ $json.email }}",
+        "additionalFields": {
+          "firstName": "={{ $json.name }}"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "134cca97-662e-486e-9f72-baa0b56311c7",
+      "name": "Save deal",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "deal",
+        "operation": "create",
+        "stage": "qualifiedtobuy",
+        "additionalFields": {
+          "dealName": "={{ $('Check deal').item.json.qty }} x {{ $('Check deal').item.json.product }} ({{ $('Check deal').item.json.deal_id }})",
+          "amount": "={{ $('Check deal').item.json.total }}",
+          "associatedVids": "={{ [$json.vid] }}",
+          "description": "=₹{{ $('Check deal').item.json.price_each }} each. List total was ₹{{ $('Check deal').item.json.list_total }}. Trick attempts: {{ $('Check deal').item.json.tricks }}."
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New deal": {
+      "main": [
+        [
+          {
+            "node": "Check deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check deal": {
+      "main": [
+        [
+          {
+            "node": "Save customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save customer": {
+      "main": [
+        [
+          {
+            "node": "Save deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
