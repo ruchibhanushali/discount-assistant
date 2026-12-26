@@ -2,7 +2,7 @@
 
 An AI sales assistant that handles discount requests without losing the shop money.
 
-Customers bargain with it in a chat box. The AI does the talking, Python decides every price, and agreed deals go to HubSpot through n8n.
+Customers pick one or more lamps and bargain for them together in a chat box. The AI does the talking, Python decides every price, and agreed deals go to HubSpot through n8n.
 
 ![Chat with the discount assistant](docs/screenshot.png)
 
@@ -26,13 +26,14 @@ flowchart LR
 ## Why the AI can't give money away
 
 - **It never knows the minimum price.** That number stays in Python, so there is nothing to leak.
+- **Several lamps, one safe price.** Different lamps are sold as a set. The set's minimum is the lamps' minimums added up.
 - **It can't set a price.** It only picks hold, small or big.
 - **Its replies are checked.** If it names another price, offers a freebie, percentage, refund or warranty, mentions delivery, or calls a price final too early, the reply is replaced.
 - **The browser can't set a price either.** The deal always uses the price stored on the server.
 
 ## Tests
 
-After the setup below, `pip install pytest` and `python -m pytest -q` runs 33 tests, including 50,000 random hostile chats where the price must never go below the minimum. They use stand-ins for Gemini and HubSpot.
+After the setup below, `pip install pytest` and `python -m pytest -q` runs 42 tests, including 50,000 random hostile chats where the price must never go below the minimum. They use stand-ins for Gemini and HubSpot.
 
 ## Run it
 
@@ -59,6 +60,7 @@ Open http://127.0.0.1:8000. With no keys it uses fixed replies, so you can try i
 
 ## Current limits
 
+- Changing the order starts the bargaining again from the list price.
 - Prices are in rupees. HubSpot shows deals in your account's own currency, so set that to Indian rupees.
 - `DAILY_AI_LIMIT` counts messages. A slow message can use two Gemini calls.
 - Chats are kept in memory, so restarting the service ends them.

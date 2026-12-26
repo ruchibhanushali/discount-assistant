@@ -20,9 +20,30 @@ class Session:
     tricks: int = 0
     log: list = field(default_factory=list)
     deal_id: str | None = None
+    count: int = 0            # how many lamps in total
+    mixed: bool = False       # different lamps, sold as one set with one price
 
     def __post_init__(self):
         self.price = self.price or self.product["list"]
+        self.count = self.count or self.qty
+
+
+def named(product: dict, qty: int) -> str:
+    return f"{qty} {product['name']}{'s' if qty > 1 else ''}"
+
+
+def open_order(session_id: str, lamps: list[tuple[dict, int]]) -> Session:
+    """One kind of lamp is priced each. Different lamps become one set with one price,
+    and the set's minimum is the minimums of its lamps added up."""
+    if len(lamps) == 1:
+        return Session(session_id, *lamps[0])
+    bundle = {
+        "name": "set: " + " + ".join(named(p, n) for p, n in lamps),
+        "facts": " ".join(f"{p['name']}: {p['about']}. {p['facts']}" for p, _ in lamps),
+        "list": sum(p["list"] * n for p, n in lamps),
+        "min": sum(p["min"] * n for p, n in lamps),
+    }
+    return Session(session_id, bundle, 1, count=sum(n for _, n in lamps), mixed=True)
 
 
 @dataclass
@@ -75,7 +96,7 @@ def next_price(s: Session, read: Read, move: str, ai_saw_trick: bool = False) ->
         new = read.offer
     else:
         share = {"small": 0.12, "big": 0.25}.get(move, 0)
-        if share and s.qty >= 3:
+        if share and s.count >= 3:
             share += 0.10  # buying more earns bigger steps
         new = s.price - (s.price - low) * share
         if read.offer and read.offer < s.price:
@@ -100,6 +121,9 @@ def safe_line(line: str, s: Session, offer: int | None, fixed: bool = False) -> 
     """Put the real price into the AI's line. Bin the line if it names another
     price, promises something the shop never agreed to, or says something untrue."""
     line = re.sub(r"\s+", " ", str(line or "")).strip()[:320]
+    # The AI sometimes writes {8500} or "{PRICE} rupees". Our price goes in either way
+    line = re.sub(r"\{\s*[₹\d][\d,. ]*\}", "{PRICE}", line)
+    line = re.sub(r"(\{PRICE\}) (rupees|rupaye|rs\b\.?)", r"\1", line, flags=re.I)
     slot = re.compile(r"(₹|rs\.?|inr)?\s*\{PRICE\}", re.I)
     allowed = {s.price, s.price * s.qty, s.product["list"], offer}
     bare = slot.sub(" ", line)
@@ -107,6 +131,10 @@ def safe_line(line: str, s: Session, offer: int | None, fixed: bool = False) -> 
         return None
     if DELIVERY.search(bare) and not fixed:
         return None
+    if len(slot.findall(line)) > 1:
+        return None  # "it's X, but I could do X": the AI meant the old price and the new one
+    if s.mixed and re.search(r"\{PRICE\}\W*(each|apiece|per)\b", line, re.I):
+        return None  # the price is for the whole set
     if s.left > 0 and FINAL.search(bare) and not fixed:
         return None
     line = re.sub(r"\s+(?=(₹|rs\.?|inr)?\s*\{PRICE\})", "", line, flags=re.I)

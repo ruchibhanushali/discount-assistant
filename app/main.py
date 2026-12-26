@@ -6,13 +6,14 @@ import uuid
 from collections import OrderedDict, defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import deals, talker
-from .pricing import DELIVERY, Session, next_price, read_message, safe_line
+from .pricing import DELIVERY, Session, named, next_price, open_order, read_message, safe_line
 
 HERE = Path(__file__).parent
 CATALOG = {p["id"]: p for p in json.loads((HERE / "catalog.json").read_text())}
@@ -31,8 +32,7 @@ app = FastAPI(title="Discount assistant", lifespan=lifespan)
 
 
 class Start(BaseModel):
-    product: str
-    qty: int = Field(1, ge=1, le=20)
+    items: dict[str, Annotated[int, Field(ge=1, le=20)]] = Field(min_length=1)  # {"cane": 1, "paper": 2}
 
 
 class Message(BaseModel):
@@ -75,7 +75,7 @@ def find(session_id: str) -> Session:
 def view(s: Session, reply: str | None = None) -> dict:
     """Everything the browser is told. The minimum price is not in here."""
     return {"session": s.id, "price": s.price, "total": s.price * s.qty, "list": s.product["list"],
-            "qty": s.qty, "left": s.left, "reply": reply}
+            "mixed": s.mixed, "left": s.left, "reply": reply}
 
 
 @app.get("/favicon.ico", status_code=204)
@@ -96,13 +96,21 @@ def products():
 @app.post("/api/start")
 def start(body: Start, request: Request):
     slow_down(request)
-    if body.product not in CATALOG:
+    if any(i not in CATALOG for i in body.items):
         raise HTTPException(404, "No such product")
-    s = Session(uuid.uuid4().hex, CATALOG[body.product], body.qty)
+    if sum(body.items.values()) > 20:
+        raise HTTPException(400, "You can order up to 20 lamps at a time.")
+    lamps = [(p, body.items[i]) for i, p in CATALOG.items() if i in body.items]
+    s = open_order(uuid.uuid4().hex, lamps)
     SESSIONS[s.id] = s
     while len(SESSIONS) > 2000:
         SESSIONS.popitem(last=False)
-    reply = f"Hi! The {s.product['name'].lower()} is ₹{s.price:,} each. Is there a price you had in mind?"
+    if s.mixed:
+        names = [named(p, n).lower() for p, n in lamps]
+        what = f"{', '.join(names[:-1])} and {names[-1]} come to ₹{s.price:,} together."
+    else:
+        what = f"The {s.product['name'].lower()} is ₹{s.price:,} each."
+    reply = f"Hi! {what} Is there a price you had in mind?"
     s.log.append(("You", reply))
     return view(s, reply)
 
@@ -120,7 +128,7 @@ def message(body: Message, request: Request):
     ai = (talker.ask_gemini(s, read, text) if ai_allowed() else None) or talker.fallback(read, text)
     tricked = next_price(s, read, ai.get("move"), ai.get("trick") is True)
     kind = "trick" if tricked else "accept" if read.accept else "last" if s.left == 0 else "delivery" if DELIVERY.search(text) else "down" if s.price < before else "hold"
-    reply = safe_line(ai.get("reply"), s, read.offer) or safe_line(talker.fixed_line(kind), s, read.offer, fixed=True)
+    reply = safe_line(ai.get("reply"), s, read.offer) or safe_line(talker.fixed_line(kind, s.mixed), s, read.offer, fixed=True)
     s.log += [("Customer", text), ("You", reply)]
     return view(s, reply)
 

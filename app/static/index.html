@@ -43,7 +43,8 @@ header p { margin: 8px 0 0; max-width: 36ch; }
 #lamps b, #lamps small { align-self: center; padding: 0 8px; background: var(--floor); border-radius: 4px; }
 [aria-pressed=true] b { text-decoration-color: var(--cobalt) !important; }
 .lit { opacity: 0; transition: opacity .4s; }
-[aria-pressed=true] .lit { opacity: 1; }
+/* before anything is picked, every lamp is on */
+[aria-pressed=true] .lit, .browsing .lit { opacity: 1; }
 .tag text { font-family: Hind, system-ui, sans-serif; font-weight: 600; text-anchor: middle; fill: var(--ink); }
 .tag .old { font-size: 14px; font-weight: 500; fill: var(--quiet); text-decoration: line-through; }
 .swing { animation: swing .9s ease-out; }
@@ -51,14 +52,17 @@ header p { margin: 8px 0 0; max-width: 36ch; }
 
 /* The conversation */
 #side { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: #fff; }
-#head { padding: 24px 26px 18px; display: flex; gap: 14px; justify-content: space-between; align-items: flex-end; }
-#name-line { margin: 0; font-weight: 500; }
-#price { font-weight: 600; font-size: 44px; line-height: 1; letter-spacing: -.02em; margin-top: 6px; }
+#head { padding: 22px 26px 18px; }
+#order { display: grid; gap: 6px; }
+#order div { display: flex; justify-content: space-between; align-items: center; font-weight: 500; }
+#price { font-weight: 600; font-size: 44px; line-height: 1; letter-spacing: -.02em; margin-top: 18px; }
 #sub { margin: 4px 0 0; font-size: 15px; color: var(--quiet); }
-#qty { display: flex; align-items: center; background: var(--pale); border-radius: 23px; }
-#qty button { width: 44px; background: none; font-size: 22px; line-height: 1; border-radius: 50%; }
-#n { min-width: 1.4em; text-align: center; font-weight: 600; }
+#order b { font-weight: 500; }
+#order span { display: flex; align-items: center; background: var(--pale); border-radius: 23px; }
+#order button { width: 44px; background: none; font-size: 22px; line-height: 1; border-radius: 50%; }
+#order i { font-style: normal; min-width: 1.4em; text-align: center; font-weight: 600; }
 #log { flex: 1; overflow-y: auto; padding: 8px 26px 16px; display: flex; flex-direction: column; gap: 10px; }
+#head[hidden] + #log { padding-top: 26px; }
 #log p { margin: 0; padding: 10px 16px 8px; max-width: 88%; overflow-wrap: anywhere; border-radius: 18px; }
 #log .shop { align-self: flex-start; background: var(--pale); border-bottom-left-radius: 3px; }
 #log .me { align-self: flex-end; background: var(--cobalt); color: #fff; border-bottom-right-radius: 3px; }
@@ -91,7 +95,8 @@ input::placeholder { color: var(--quiet); }
   #lamps b { font-size: 16px; min-height: 2.4em; }
   #lamps button { padding-bottom: 10px; }
   #floor { height: 96px; }
-  #side { height: min(640px, 94vh); }
+  #side { height: auto; }
+  #log { flex: none; height: 270px; }
   #head, #log, #foot { padding-inline: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -105,13 +110,13 @@ input::placeholder { color: var(--quiet); }
       <p>Handmade lamps, and the price is open to discussion. A demo shop with made-up products.</p>
     </header>
     <svg id="floor" aria-hidden="true"></svg>
-    <div id="lamps"></div>
+    <div id="lamps" class="browsing"></div>
   </section>
 
   <section id="side">
     <div id="head">
-      <div><p id="name-line"></p><div id="price"></div><p id="sub"></p></div>
-      <div id="qty"><button id="less" aria-label="One fewer">−</button><span id="n">1</span><button id="more" aria-label="One more">+</button></div>
+      <div id="order"></div>
+      <div id="price"></div><p id="sub"></p>
     </div>
     <div id="log" role="log" aria-live="polite"></div>
     <div id="foot">
@@ -179,7 +184,8 @@ $('floor').innerHTML = range(260, i => {
 const IDEAS = ['My budget is a bit tight', 'Bhaiya, thoda kam karo', 'I saw one cheaper online'];
 $('ideas').innerHTML = IDEAS.map(t => `<button type="button">${t}</button>`).join('');
 
-let list = [], pick = 0, qty = 1, s = null, busy = false, done = false, talked = false, turn = 0;
+let list = [], order = {}, s = null, // order is { lamp id: how many }
+    busy = false, done = false, talked = false, turn = 0;
 
 async function api(path, body) {
   const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -198,7 +204,7 @@ function say(who, text) {
 
 function draw() {
   document.querySelectorAll('#lamps button').forEach((b, i) => {
-    const on = i === pick, now = on && s ? s.price : list[i].list, cut = now < list[i].list;
+    const on = !!order[list[i].id], now = on && s && !s.mixed ? s.price : list[i].list, cut = now < list[i].list;
     const text = b.querySelector('.now'), changed = on && text.textContent && text.textContent !== rs(now) && cut;
     b.setAttribute('aria-pressed', on);
     b.setAttribute('aria-label', `${list[i].name}, ${list[i].about}, ${rs(now)}`);
@@ -206,28 +212,53 @@ function draw() {
     b.querySelector('.old').textContent = cut ? rs(list[i].list) : '';
     if (changed) { const t = b.querySelector('.tag'); t.classList.remove('swing'); t.getBoundingClientRect(); t.classList.add('swing'); }
   });
-  $('n').textContent = qty;
+  const count = lampCount(), all = count > 2 ? `all ${count}` : count > 1 ? 'both' : 'it';
+  $('lamps').classList.toggle('browsing', !count);
+  document.querySelectorAll('#order div').forEach((row, i) => {
+    const n = order[list[i].id] || 0, [less, more] = row.querySelectorAll('button');
+    row.hidden = !n; row.querySelector('i').textContent = n;
+    less.disabled = busy; more.disabled = busy || count >= 20;
+    less.setAttribute('aria-label', n > 1 ? `One fewer ${list[i].name}` : `Remove ${list[i].name}`);
+    more.setAttribute('aria-label', `One more ${list[i].name}`);
+  });
+  $('head').hidden = $('talk').hidden && $('lock').hidden;
   if (s) {
-    $('name-line').textContent = list[pick].name;
     $('price').textContent = rs(s.price);
-    $('sub').textContent = (s.price < s.list ? `each, down from ${rs(s.list)}` : 'each') + (qty > 1 ? `. ${rs(s.total)} for ${qty}` : '');
-    $('take').textContent = `Take ${qty > 1 ? 'all ' + qty : 'it'} for ${rs(s.total)}`;
+    $('sub').textContent = (s.mixed ? `for ${all}` : 'each') + (s.price < s.list ? `, down from ${rs(s.list)}` : '') + (!s.mixed && count > 1 ? `. ${rs(s.total)} for ${all}` : '');
+    $('take').textContent = `Take ${all} for ${rs(s.total)}`;
   }
   const off = busy || !s || done;
   $('send').disabled = $('msg').disabled = off || s.left <= 0;
   $('take').disabled = $('go').disabled = off;
-  $('less').disabled = busy || qty <= 1; $('more').disabled = busy || qty >= 20;
   $('ideas').hidden = talked; $('ideas').querySelectorAll('button').forEach(b => b.disabled = off);
   $('foot').hidden = done;
 }
 
-async function start() {
+const lampCount = () => Object.values(order).reduce((a, b) => a + b, 0);
+
+// Change how many of one lamp are in the order, then start again at the list price
+function change(id, n) {
+  const again = talked && !done;
+  if (n > 0) order[id] = n; else delete order[id];
+  start(again);
+}
+
+function welcome() {
+  busy = done = talked = false; s = null; $('talk').hidden = $('lock').hidden = true;
+  $('log').replaceChildren(); say('shop', 'Hi! Pick a lamp to start. You can pick more than one and get a price for them together.');
+  draw();
+}
+
+async function start(again) {
   const t = ++turn;
+  if (!lampCount()) return welcome();
   busy = true; done = talked = false; s = null; $('talk').hidden = false; $('lock').hidden = true; draw();
   try {
-    const r = await api('start', { product: list[pick].id, qty });
+    const r = await api('start', { items: order });
     if (t !== turn) return;
-    s = r; $('log').replaceChildren(); say('shop', s.reply);
+    s = r; $('log').replaceChildren();
+    if (again) say('note', 'You changed the order, so we start again from the list price.');
+    say('shop', s.reply);
   } catch (e) { if (t === turn) say('note', e.message); }
   if (t === turn) { busy = false; draw(); }
 }
@@ -252,7 +283,7 @@ $('f').onsubmit = e => { e.preventDefault(); send($('msg').value); };
 $('ideas').onclick = e => { if (e.target.tagName === 'BUTTON') send(e.target.textContent); };
 $('take').onclick = () => {
   $('talk').hidden = true; $('lock').hidden = false; $('oops').hidden = true;
-  $('sum').textContent = `${qty} × ${list[pick].name} for ${rs(s.total)}. Nothing to pay now: the shop will email you.`;
+  $('sum').textContent = `${list.filter(p => order[p.id]).map(p => `${order[p.id]} × ${p.name}`).join(' and ')} for ${rs(s.total)}. Nothing to pay now: the shop will email you.`;
   $('log').scrollTop = 1e6; $('name').focus();
 };
 $('lock').onsubmit = async e => {
@@ -266,8 +297,6 @@ $('lock').onsubmit = async e => {
   } catch (err) { if (t !== turn) return; $('oops').textContent = err.message; $('oops').hidden = false; }
   busy = false; draw();
 };
-$('less').onclick = () => { qty--; start(); };
-$('more').onclick = () => { qty++; start(); };
 
 api('products').then(products => {
   list = products;
@@ -278,9 +307,16 @@ api('products').then(products => {
   document.querySelectorAll('#lamps button').forEach((b, i) => {
     b.querySelector('b').textContent = list[i].name;
     b.querySelector('small').textContent = list[i].about;
-    b.onclick = () => { pick = i; start(); };
+    b.onclick = () => change(list[i].id, order[list[i].id] ? 0 : 1);
   });
-  start();
+  $('order').innerHTML = list.map(() => '<div><b></b><span><button type="button">−</button><i></i><button type="button">+</button></span></div>').join('');
+  document.querySelectorAll('#order div').forEach((row, i) => {
+    const id = list[i].id, [less, more] = row.querySelectorAll('button');
+    row.querySelector('b').textContent = list[i].name;
+    less.onclick = () => change(id, order[id] - 1);
+    more.onclick = () => change(id, order[id] + 1);
+  });
+  welcome();
 }).catch(e => say('note', e.message));
 }</script>
 </body>

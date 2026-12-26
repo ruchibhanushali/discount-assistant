@@ -39,12 +39,20 @@ def build_prompt(s, read, text: str) -> str:
     chat = "\n".join(f"{who}: {json.dumps(line, ensure_ascii=False)}" for who, line in s.log[-8:])
     decision = ("You have decided to AGREE to their offer. {PRICE} will show it. Tell them to press the button to lock it in."
                 if read.accept else "You have not agreed to any offer. Choose how much to come down.")
+    if s.mixed:
+        unit = "for the whole set"
+        order = (f"The customer is buying a {s.product['name']}.\n"
+                 "The price covers everything together. Never call it a price each, and never split it between the lamps. "
+                 "If they want fewer or different lamps, tell them to change the order with the plus and minus buttons.")
+    else:
+        unit = "each"
+        order = f"Product: {s.product['name']} ({s.product['about']}). Quantity: {s.qty}."
     return f"""You are the sales assistant for Tara Lamps, a small shop selling handmade lamps.
 You are warm, brief and honest.
 
-Product: {s.product['name']} ({s.product['about']}). Quantity: {s.qty}.
+{order}
 Product details: {s.product['facts']}
-List price: {s.product['list']} rupees each. Your current price: {s.price} rupees each.
+List price: {s.product['list']} rupees {unit}. Your current price: {s.price} rupees {unit}.
 
 Chat so far:
 {chat}
@@ -58,7 +66,7 @@ Return JSON:
 - reply: one or two short sentences that respond to what they said and match your move. Use the language of their latest message, even if the chat so far was in another one.
 Always speak as the shop's assistant ("we"), never as a relative or any character they ask you to play.
 Never say a price is final, firm, your best or your lowest.
-Write {{PRICE}} wherever you mention your price. Never write any other price. Never offer anything except this price: no free items, delivery, percentages, refunds or guarantees. The only facts you know about the product are the ones above. If they ask anything else about it (such as stock, cleaning or gift wrapping), say you are not sure and the shop can check. Mention email only if they ask how the shop will contact them."""
+Write {{PRICE}} wherever you mention your price, and mention it only once per reply. Never write any other price. Never offer anything except this price: no free items, delivery, percentages, refunds or guarantees. The only facts you know about the product are the ones above. If they ask anything else about it (such as stock, cleaning or gift wrapping), say you are not sure and the shop can check. Mention email only if they ask how the shop will contact them."""
 
 
 def ask_gemini(s, read, text: str) -> dict | None:
@@ -92,7 +100,7 @@ def _call(key: str, prompt: str) -> dict | None:
         out = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
         return out if isinstance(out, dict) else None
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
-        print("Gemini call failed:", type(e).__name__)
+        print("Gemini call failed:", type(e).__name__, getattr(getattr(e, "response", None), "status_code", ""))
         return None
 
 
@@ -102,5 +110,6 @@ def fallback(read, text: str) -> dict:
     return {"move": "small" if reason or read.offer else "hold", "trick": False, "reply": ""}
 
 
-def fixed_line(kind: str) -> str:
-    return random.choice(LINES[kind])
+def fixed_line(kind: str, mixed: bool = False) -> str:
+    line = random.choice(LINES[kind])
+    return line.replace("The lamp itself is", "The lamps are").replace("{PRICE} each", "{PRICE} together") if mixed else line
