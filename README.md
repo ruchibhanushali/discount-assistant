@@ -4,9 +4,9 @@ An AI sales assistant that handles discount requests without losing the shop mon
 
 Customers pick one or more lamps and bargain for them together in a chat box. The AI does the talking, Python decides every price, and agreed deals go to HubSpot through n8n.
 
-[![Watch the 65-second demo](docs/demo.png)](docs/demo.mp4)
+**65-second demo** (turn the sound on): two lamps, one bargain, a failed trick, and the deal landing in HubSpot through n8n.
 
-**[Watch the 65-second demo](docs/demo.mp4)** (with sound): two lamps, one bargain, a failed trick, and the deal landing in HubSpot through n8n.
+https://github.com/user-attachments/assets/d6c8f0a5-0da2-4766-8e03-98a88cfbd004
 
 ## How it works
 
